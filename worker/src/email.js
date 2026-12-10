@@ -89,7 +89,7 @@ export async function maybeNotify(env, record, options = {}) {
     if (!env.SEND_EMAIL || typeof env.SEND_EMAIL.send !== "function") {
       return { sent: false, reason: "missing-binding" };
     }
-    await env.SEND_EMAIL.send({ to, from, subject, text });
+    await env.SEND_EMAIL.send({ to, from: parseFromAddress(from), subject, text });
     return { sent: true, provider };
   }
 

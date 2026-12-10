@@ -2,7 +2,7 @@
 
 Cloudflare Worker and D1 database for the marketing-site demo form. The public API stays on a `workers.dev` hostname. Do not add a route, custom domain, or DNS record for the apex spheresce.com, and do not edit the `CNAME` file. The live Pages source is unchanged by this repo until someone switches it in the repository settings. See the site README for that one-time step.
 
-The queue works with email turned off. `NOTIFY_EMAIL_ENABLED` defaults to `false`.
+The queue works with email turned off. `NOTIFY_EMAIL_ENABLED` defaults to `false` in code. Production sets it to `true`, so each new request also sends an alert to `NOTIFY_TO`.
 
 ## What it does
 
@@ -78,7 +78,7 @@ The local API is `http://127.0.0.1:8787/api/demo-requests`. Point a local copy o
    npx wrangler secret put RATE_LIMIT_SALT
    ```
 
-   Use a long random admin password. Do not set `NOTIFY_TO` until you intentionally turn email on.
+   Use a long random admin password. `NOTIFY_TO` is a plain var in `wrangler.toml` and names the internal inbox that gets new-request alerts.
 
 6. Deploy:
 
@@ -122,7 +122,7 @@ npx wrangler secret put VIDEO_LINK_SECRET
 npx wrangler d1 migrations apply sphere-demo-requests --remote
 ```
 
-`wrangler.toml` has `custom_domain = true` for `video.spheresce.com`. Deploy attaches that hostname on the Cloudflare zone. Leave `APPROVAL_EMAIL_ENABLED` false until `https://video.spheresce.com` resolves and Email Sending is onboarded.
+`wrangler.toml` has `custom_domain = true` for `video.spheresce.com`. Deploy attaches that hostname on the Cloudflare zone. `APPROVAL_EMAIL_ENABLED` is `true`. Turn it off only if `https://video.spheresce.com` stops resolving or Email Sending is no longer onboarded.
 
 `ALLOWED_ORIGINS` in `wrangler.toml` lists `https://www.spheresce.com` and `https://spheresce.com`. `https://admin.spheresce.com` is not an intake origin. The admin queue uses same-origin form posts, and the public request form does not call the API from that host. `ALLOW_LOCALHOST` is `false` there, so localhost is not accepted in production. Append another origin to that variable at deploy time if a preview host must call the API, and do not commit an organization hostname. `.dev.vars` is what turns localhost on for `wrangler dev`.
 
@@ -135,7 +135,7 @@ Optional rate-limit vars, if the defaults (8 demo posts per IP per hour, 8 admin
 
 ## Approval email
 
-When an admin marks a request approved, the Worker can email that person the demo video link. `APPROVAL_EMAIL_ENABLED` is `false` in `wrangler.toml`. Leave it false until `https://video.spheresce.com` resolves and spheresce.com is onboarded to Email Sending. The queue works with the flag off.
+When an admin marks a request approved, the Worker can email that person the demo video link. `APPROVAL_EMAIL_ENABLED` is `true` in `wrangler.toml`, matching production. Set it to `false` to stop approval mail. The queue works with the flag off.
 
 The message is sent with the `SEND_EMAIL` binding. Recipients are not restricted. `allowed_sender_addresses` is only `no-reply@spheresce.com`, so the from address cannot drift. Sending to arbitrary recipients requires the Workers Paid plan. The Workers Free plan can send only to verified destination addresses.
 
@@ -148,33 +148,33 @@ Onboard spheresce.com before turning the flag on:
    - MX records on `cf-bounce.spheresce.com` so bounces route to Cloudflare.
    - TXT on `cf-bounce.spheresce.com`: `v=spf1 include:_spf.mx.cloudflare.net ~all`
    - TXT on `cf-bounce._domainkey.spheresce.com` for the DKIM key Cloudflare generates.
-3. Add DMARC on `_dmarc.spheresce.com`. Onboarding may add `v=DMARC1; p=reject` when no DMARC record exists. If anything else might send as `@spheresce.com`, start with `p=none`, confirm the new mail authenticates, then tighten the policy. Use the exact records from the dashboard. Leave `APPROVAL_EMAIL_ENABLED` false until `https://video.spheresce.com` resolves.
+3. Add DMARC on `_dmarc.spheresce.com`. Onboarding may add `v=DMARC1; p=reject` when no DMARC record exists. If anything else might send as `@spheresce.com`, start with `p=none`, confirm the new mail authenticates, then tighten the policy. Use the exact records from the dashboard.
 
 Approving a request claims the row when it has not been sent and there is no claim from the last 3 minutes, sends once, then sets `approval_email_sent_at`. A failed send stores `approval_email_error` and clears the claim. A claim older than 3 minutes is recorded as failed, including a claim for a new link, so the queue does not stay on “Sending.” Rejecting a request or marking it pending clears the stored link expiry, so the old token cannot work again. Approving that request again does not send mail and does not restore the old expiry. Use **Send new link** after a successful first send. That action is hidden while a send is in progress. If issuing a new link fails, the error stays visible even though an earlier message was sent.
 
-Admin notification mail below stays off. Do not set `NOTIFY_TO` for this feature.
+Admin notification mail is separate. See the next section.
 
 ## Email
 
-Leave admin notification email off. New requests still appear in D1 and on `/admin`.
+New requests always appear in D1 and on `/admin`. Production also sends an alert to the internal inbox in `NOTIFY_TO` (`info@amisoftsolutions.net`). The alert goes through the same `SEND_EMAIL` binding as approval mail, from `Logic Pursuits <no-reply@spheresce.com>`, so it needs no extra DNS. `EMAIL_PROVIDER` must be `cloudflare_email` for the alert to send. With `off` the Worker skips it.
 
-`NOTIFY_EMAIL_ENABLED` must be the string `true` or the Worker will not send mail. The recipient is the `NOTIFY_TO` secret, never a value in the repo, and never the work email on the request. If `NOTIFY_TO` is the same address as the requester, the send is skipped.
+`NOTIFY_EMAIL_ENABLED` must be the string `true` or the Worker will not send mail. The recipient is the `NOTIFY_TO` var, an internal inbox, and never the work email on the request. If `NOTIFY_TO` is the same address as the requester, the send is skipped.
 
-The admin-notification options below do not add DNS on spheresce.com. Approval mail, above, does.
+The admin-notification options below do not add DNS on spheresce.com. Approval mail, above, needed the `cf-bounce` records.
 
-### 1. Keep using the admin queue
+### 1. Admin queue only
 
-No mailbox and no DNS. Review `/admin` and reply yourself from your own mail if you want to. This is the default.
+No mailbox and no DNS. Set `NOTIFY_EMAIL_ENABLED` to `false`. Review `/admin` and reply yourself from your own mail if you want to.
 
-### 2. Cloudflare Email Routing `send_email` on a zone you already route
+### 2. Cloudflare `send_email` binding (production)
 
-Use this only when some other domain is already on Cloudflare Email Routing (MX already in place on that domain).
+This is what production uses.
 
 - The `send_email` binding is already present for approval mail. Do not add a destination allowlist to it.
-- Set var `EMAIL_PROVIDER` to `cloudflare_email`.
-- `EMAIL_FROM` is already Logic Pursuits at no-reply@spheresce.com. Point admin alerts at a different verified sender only if you turn this path on.
-- Set secret `NOTIFY_TO` to the inbox that should receive the alert. Email Routing may require that destination to be verified.
-- Set var `NOTIFY_EMAIL_ENABLED` to `true` and redeploy.
+- Var `EMAIL_PROVIDER` is `cloudflare_email`.
+- `EMAIL_FROM` is Logic Pursuits at no-reply@spheresce.com, and `allowed_sender_addresses` allows only that sender.
+- Var `NOTIFY_TO` is `info@amisoftsolutions.net`. On the Workers Free plan the recipient must be a verified destination address. On Workers Paid any recipient works.
+- Var `NOTIFY_EMAIL_ENABLED` is `true`.
 
 Sending as an address at spheresce.com would require Email Routing DNS on spheresce.com. Do not do that for this project.
 
@@ -185,10 +185,10 @@ Resend is wired up. The free tier is enough for a low volume of admin alerts.
 - Verify a sender domain you already control. That DNS lives on the sender domain, not on spheresce.com. A provider that has already verified the sender does not need a new spheresce.com record.
 - Set var `EMAIL_PROVIDER` to `resend`.
 - Set var `EMAIL_FROM` to that verified sender.
-- Set secrets `RESEND_API_KEY` and `NOTIFY_TO`.
+- Set secret `RESEND_API_KEY` and var `NOTIFY_TO`.
 - Set var `NOTIFY_EMAIL_ENABLED` to `true` and redeploy.
 
-Other providers (for example Brevo or Postmark) are the same shape: an API key plus a sender that is already verified. Only Resend is implemented. Add another provider in `src/email.js` if you need one, and keep the flag off until it is configured.
+Other providers (for example Brevo or Postmark) are the same shape: an API key plus a sender that is already verified. Only Resend is implemented. Add another provider in `src/email.js` if you need one, and keep `NOTIFY_EMAIL_ENABLED` false until it is configured.
 
 ### What not to add for admin alerts
 
@@ -207,7 +207,7 @@ Approval mail uses Email Sending on spheresce.com, which is the `cf-bounce` reco
 | `src/index.js` | Public `POST /api/demo-requests`, plus hostname routing for the video and admin hosts |
 | `../shared/demo-request-validate.js` | Shared validation. The marketing page imports this file. Do not put secrets or an endpoint in it. |
 | `src/admin.js` | Admin queue, including `admin.spheresce.com` |
-| `src/email.js` | Admin alerts (off) and approval mail (off until the video host resolves) |
+| `src/email.js` | Admin alerts and approval mail |
 | `migrations/0001_init.sql` | D1 schema |
 | `migrations/0002_approval_email.sql` | Approval email columns |
 | `migrations/0003_video_link.sql` | Current video-link expiry |
