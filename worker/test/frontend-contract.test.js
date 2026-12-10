@@ -34,8 +34,12 @@ const customerFiles = [
 
 test("customer-facing files do not name other companies or an inbox", () => {
   const email = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+  // The internal alert inbox is config, not customer copy. Only these two files may name it.
+  const internalInbox = ["info@amisoft", "solutions.net"].join("");
+  const mayNameInbox = new Set(["worker/wrangler.toml", "worker/README.md"]);
   for (const path of customerFiles) {
-    const text = read(path);
+    const raw = read(path);
+    const text = mayNameInbox.has(path) ? raw.split(internalInbox).join("") : raw;
     for (const word of banned) {
       const pattern = word === banned[2] ? new RegExp(`\\b${word}\\b`, "i") : new RegExp(word, "i");
       assert.equal(pattern.test(text), false, `${path} contains ${word}`);
@@ -97,11 +101,13 @@ test("demo request migrations do not drop columns", () => {
   assert.match(consent, /INSERT INTO demo_requests_consent/);
 });
 
-test("worker config keeps email off and localhost closed", () => {
+test("worker config matches production email settings and keeps localhost closed", () => {
   const toml = read("worker/wrangler.toml");
-  assert.match(toml, /NOTIFY_EMAIL_ENABLED = "false"/);
-  assert.match(toml, /EMAIL_PROVIDER = "off"/);
-  assert.match(toml, /APPROVAL_EMAIL_ENABLED = "false"/);
+  assert.match(toml, /NOTIFY_EMAIL_ENABLED = "true"/);
+  assert.match(toml, /NOTIFY_TO = "info@amisoftsolutions\.net"/);
+  assert.equal(read("worker/src/email.js").includes("amisoft"), false);
+  assert.match(toml, /EMAIL_PROVIDER = "cloudflare_email"/);
+  assert.match(toml, /APPROVAL_EMAIL_ENABLED = "true"/);
   assert.match(toml, /\[\[send_email\]\]/);
   assert.match(toml, /allowed_sender_addresses = \["no-reply@spheresce.com"\]/);
   assert.equal(read("worker/src/email.js").includes("replyTo"), false);

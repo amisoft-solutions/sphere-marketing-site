@@ -1,14 +1,13 @@
 # SPHERE demo-request Worker. The public API stays on a workers.dev hostname.
 # video.spheresce.com is a Worker custom domain for expiring links only.
 # admin.spheresce.com is a Worker custom domain for the admin queue. workers.dev /admin stays as a fallback.
-# Approval mail stays off until the video host resolves and Email Sending is onboarded.
+# Approval mail and new-request alerts are on in production. See README "Approval email" and "Email".
 #
 # Replace <d1-database-id> after `npx wrangler d1 create sphere-demo-requests`.
 # Do not put account ids, API tokens, or the admin password in this file.
 # Secrets (set with `wrangler secret put`, never committed):
 #   ADMIN_PASSWORD
 #   RATE_LIMIT_SALT
-#   NOTIFY_TO          (only if email is later turned on)
 #   RESEND_API_KEY     (only if EMAIL_PROVIDER is resend)
 #   VIDEO_LINK_SECRET  (signs per-person video links)
 
@@ -33,12 +32,12 @@ ALLOWED_ORIGINS = "https://www.spheresce.com,https://spheresce.com"
 ALLOW_LOCALHOST = "false"
 # Secure session cookie in production. For `wrangler dev` over http, set COOKIE_SECURE=false in .dev.vars.
 COOKIE_SECURE = "true"
-# Admin notification email stays off. See README.
-NOTIFY_EMAIL_ENABLED = "false"
-EMAIL_PROVIDER = "off"
-# Approval mail to the requester. Leave false until https://video.spheresce.com resolves
-# and spheresce.com is onboarded to Email Sending. The message has no response address.
-APPROVAL_EMAIL_ENABLED = "false"
+# New-request alert to the internal inbox. Sent with the SEND_EMAIL binding. See README "Email".
+NOTIFY_EMAIL_ENABLED = "true"
+NOTIFY_TO = "info@amisoftsolutions.net"
+EMAIL_PROVIDER = "cloudflare_email"
+# Approval mail to the requester. The message has no response address.
+APPROVAL_EMAIL_ENABLED = "true"
 EMAIL_FROM = "Logic Pursuits <no-reply@spheresce.com>"
 VIDEO_URL = "https://video.spheresce.com"
 VIDEO_LINK_TTL_DAYS = "7"
