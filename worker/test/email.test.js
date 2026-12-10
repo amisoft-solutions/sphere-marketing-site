@@ -146,3 +146,19 @@ test("cloudflare email binding receives the secret recipient", async () => {
   assert.equal(message.to, "queue@example.com");
   assert.equal(message.to === record.workEmail, false);
 });
+
+test("cloudflare email alert splits a display name from the sender address", async () => {
+  let message;
+  const result = await maybeNotify(
+    {
+      NOTIFY_EMAIL_ENABLED: "true",
+      NOTIFY_TO: "queue@example.com",
+      EMAIL_PROVIDER: "cloudflare_email",
+      EMAIL_FROM: "Logic Pursuits <no-reply@spheresce.com>",
+      SEND_EMAIL: { send: async (payload) => { message = payload; } },
+    },
+    record
+  );
+  assert.equal(result.sent, true);
+  assert.deepEqual(message.from, { name: "Logic Pursuits", email: "no-reply@spheresce.com" });
+});
