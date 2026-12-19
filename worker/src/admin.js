@@ -614,7 +614,7 @@ function layout(title, body) {
     header button { background: #fff; color: #0A3D6F; }
     label { display: block; font-weight: 650; margin: 0.7rem 0 0.35rem; }
     input[type="password"], input[type="email"], input[type="text"], input[type="datetime-local"], select {
-      font: inherit; padding: 0.55rem 0.7rem; width: min(100%, 22rem); border: 2px solid #0A3D6F; border-radius: 10px;
+      box-sizing: border-box; font: inherit; padding: 0.55rem 0.7rem; width: min(100%, 22rem); border: 2px solid #0A3D6F; border-radius: 10px;
     }
     form { margin: 0.8rem 0; }
     .note { color: #4A5A6A; }
@@ -628,11 +628,11 @@ function layout(title, body) {
     table { width: 100%; min-width: 1100px; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #E4DFD6; padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
     th { font-size: 0.82rem; }
-    .actions { min-width: 16.5rem; }
+    .actions { min-width: 15.5rem; }
     .lockout { min-width: 8.5rem; }
     .actions form { display: inline; margin: 0 0.35rem 0.35rem 0; }
     .actions button { margin-bottom: 0.35rem; }
-    .actions input[type="datetime-local"] { width: 100%; max-width: 16rem; }
+    .actions input[type="datetime-local"] { width: 100%; max-width: 100%; }
     dl { margin: 0.5rem 0 0; }
     dt { font-weight: 700; }
     dd { margin: 0 0 0.45rem; white-space: pre-wrap; }
