@@ -629,6 +629,7 @@ function layout(title, body) {
     th, td { border-bottom: 1px solid #E4DFD6; padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
     th { font-size: 0.82rem; }
     .actions { min-width: 16.5rem; }
+    .lockout { min-width: 8.5rem; }
     .actions form { display: inline; margin: 0 0.35rem 0.35rem 0; }
     .actions button { margin-bottom: 0.35rem; }
     .actions input[type="datetime-local"] { width: 100%; max-width: 16rem; }

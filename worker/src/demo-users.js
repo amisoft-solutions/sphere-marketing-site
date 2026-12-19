@@ -335,7 +335,7 @@ function renderUserRow(request, user, csrf, ui) {
     <td>${escapeHtml(user.expires_at ? ui.formatWhen(user.expires_at) : "Never")}</td>
     <td>${passwordBadge}</td>
     <td>${escapeHtml(user.last_login_at ? ui.formatWhen(user.last_login_at) : "Never")}</td>
-    <td>${escapeHtml(lockout)} Sessions ${sessions}.</td>
+    <td class="lockout">${escapeHtml(lockout)}<br />Sessions ${sessions}.</td>
     <td class="actions">
       ${actionForm(request, id, token, toggleAction, toggleLabel, ui)}
       ${actionForm(request, id, token, "reset-password", "Reset password", ui)}
