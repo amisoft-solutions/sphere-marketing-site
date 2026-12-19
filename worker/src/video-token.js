@@ -8,7 +8,21 @@ export async function signVideoToken(secret, requestId, expiryEpoch) {
   return `${base64UrlEncode(payload)}.${base64UrlEncode(signature)}`;
 }
 
+export async function signTourToken(secret, requestId, expiryEpoch) {
+  const payload = `tour.${requestId}.${expiryEpoch}`;
+  const signature = await hmac(secret, payload);
+  return `${base64UrlEncode(payload)}.${base64UrlEncode(signature)}`;
+}
+
 export async function verifyVideoToken(secret, token, nowEpoch = Math.floor(Date.now() / 1000)) {
+  return verifySignedToken(secret, token, nowEpoch, "");
+}
+
+export async function verifyTourToken(secret, token, nowEpoch = Math.floor(Date.now() / 1000)) {
+  return verifySignedToken(secret, token, nowEpoch, "tour.");
+}
+
+async function verifySignedToken(secret, token, nowEpoch, prefix) {
   const raw = String(token || "");
   const splitAt = raw.indexOf(".");
   const payloadPart = splitAt === -1 ? "" : raw.slice(0, splitAt);
@@ -35,6 +49,12 @@ export async function verifyVideoToken(secret, token, nowEpoch = Math.floor(Date
   }
   const signatureOk = timingSafeEqual(toHex(expected), toHex(actual)) && actualOk && payloadOk;
   if (!signatureOk) return { ok: false, reason: "invalid" };
+  if (prefix) {
+    if (!payload.startsWith(prefix)) return { ok: false, reason: "invalid" };
+    payload = payload.slice(prefix.length);
+  } else if (payload.startsWith("tour.")) {
+    return { ok: false, reason: "invalid" };
+  }
   const dot = payload.lastIndexOf(".");
   if (dot <= 0) return { ok: false, reason: "invalid" };
   const id = payload.slice(0, dot);

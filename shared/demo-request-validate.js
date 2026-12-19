@@ -4,6 +4,22 @@
  */
 
 export const REQUEST_TYPE_DEMO = "Demo request";
+export const REQUEST_TYPE_TOUR = "Product tour request";
+export const REQUEST_TYPE_BOTH = "Demo and product tour request";
+
+export const REQUEST_TYPES = [REQUEST_TYPE_DEMO, REQUEST_TYPE_TOUR, REQUEST_TYPE_BOTH];
+
+export function isAllowedRequestType(value) {
+  return REQUEST_TYPES.includes(value);
+}
+
+export function requestIncludesDemo(value) {
+  return value === REQUEST_TYPE_DEMO || value === REQUEST_TYPE_BOTH;
+}
+
+export function requestIncludesTour(value) {
+  return value === REQUEST_TYPE_TOUR || value === REQUEST_TYPE_BOTH;
+}
 
 export const MIN_SUBMIT_MS = 2500;
 export const MAX_FORM_AGE_MS = 48 * 60 * 60 * 1000;
@@ -51,8 +67,8 @@ export function validateDemoRequest(raw, now = Date.now()) {
   }
 
   const requestType = typeof body.requestType === "string" ? body.requestType.trim() : "";
-  if (requestType !== REQUEST_TYPE_DEMO) {
-    fields.requestType = "This form only accepts a demo request.";
+  if (!isAllowedRequestType(requestType)) {
+    fields.requestType = "Choose a demo video, a product tour, or both.";
   }
 
   const fullName = readLine(body.fullName, LIMITS.fullName, fields, "fullName", {
@@ -113,7 +129,7 @@ export function validateDemoRequest(raw, now = Date.now()) {
   return {
     ok: true,
     value: {
-      requestType: REQUEST_TYPE_DEMO,
+      requestType,
       fullName,
       jobTitle,
       organization,

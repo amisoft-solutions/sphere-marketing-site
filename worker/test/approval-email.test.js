@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deliverApprovalEmail, expireStaleApprovalClaims } from "../src/admin.js";
-import { formatVideoExpiry, renderApprovalEmail, sendApprovalEmail, videoLinkTtlDays } from "../src/email.js";
+import { formatVideoExpiry, renderApprovalEmail, sendApprovalEmail, tourLinkTtlHours, videoLinkTtlDays } from "../src/email.js";
 import worker from "../src/index.js";
 import { countRequests, createDb, makeEnv, payload } from "./helpers.js";
 
 const FROM = "Logic Pursuits <no-reply@spheresce.com>";
 const VIDEO = "https://video.spheresce.com";
+const TOUR = "https://tour.spheresce.com";
 
 function mailEnv(db, overrides = {}) {
   const sends = [];
@@ -15,6 +16,8 @@ function mailEnv(db, overrides = {}) {
     APPROVAL_EMAIL_ENABLED: "true",
     EMAIL_FROM: FROM,
     VIDEO_URL: VIDEO,
+    TOUR_URL: TOUR,
+    TOUR_LINK_TTL_HOURS: "48",
     VIDEO_LINK_SECRET: "test-video-secret",
     SEND_EMAIL: {
       send: async (message) => {
@@ -207,7 +210,7 @@ test("a failed send can be resent, and a bad token cannot", async () => {
   const html = await page.text();
   assert.match(html, /Failed - mailbox unavailable/);
   assert.match(html, /Resend email/);
-  assert.match(html, /Approving emails the requester the demo video link/);
+  assert.match(html, /Approving emails the requester the links they asked for/);
 
   const forged = await postForm(env, `/admin/requests/${id}/resend`, cookie, "csrf=nope");
   assert.equal(forged.status, 403);
@@ -472,7 +475,7 @@ test("Send new link reissues a link after a successful send", async () => {
   );
   const html = await page.text();
   assert.match(html, />Send new link</);
-  assert.match(html, /Link expires /);
+  assert.match(html, /Demo link expires /);
   const forged = await postForm(env, `/admin/requests/${id}/new-link`, cookie, "csrf=nope");
   assert.equal(forged.status, 403);
   assert.equal(env.sends.length, 1);
@@ -517,6 +520,86 @@ test("rejecting a request invalidates its link until a new one is issued", async
   assert.notEqual(firstToken, secondToken);
   assert.equal((await worker.fetch(new Request(firstLink), env)).status, 410);
   assert.equal((await worker.fetch(new Request(`https://video.spheresce.com/v/${secondToken}`), env)).status, 200);
+});
+
+test("tour and combined requests receive the matching links and expiries", async () => {
+  const db = createDb();
+  const env = mailEnv(db);
+  await postDemo(env, payload({ fullName: "Jordan Lee", requestType: "Product tour request" }), "203.0.113.110");
+  await postDemo(env, payload({ fullName: "Alex Kim", workEmail: "alex.kim@northwindbio.example", requestType: "Demo and product tour request" }), "203.0.113.111");
+  const { cookie, csrf } = await signIn(env, "203.0.113.112");
+  const tourId = db.prepare("SELECT id FROM demo_requests WHERE request_type = ?").get("Product tour request").id;
+  const bothId = db.prepare("SELECT id FROM demo_requests WHERE request_type = ?").get("Demo and product tour request").id;
+
+  const tourApproved = await postForm(env, `/admin/requests/${tourId}`, cookie, `csrf=${csrf}&status=approved&return_status=approved`);
+  assert.equal(tourApproved.status, 303);
+  assert.equal(env.sends.length, 1);
+  assert.equal(env.sends[0].subject, "Your SPHERE product tour");
+  assert.match(env.sends[0].text, /https:\/\/tour\.spheresce\.com\/t\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+  assert.equal(env.sends[0].text.includes("https://video.spheresce.com/v/"), false);
+  assert.match(env.sends[0].text, /Here is a product tour to help you get started\./);
+  assert.match(env.sends[0].text, /Someone from Logic Pursuits will contact you soon\./);
+  assert.equal(env.sends[0].text.includes("Amisoft"), false);
+  assertNoBannedPunctuation(env.sends[0].text);
+  assertNoBannedPunctuation(env.sends[0].html);
+  const tourRow = db.prepare("SELECT video_link_expires_at, tour_link_expires_at FROM demo_requests WHERE id = ?").get(tourId);
+  assert.equal(tourRow.video_link_expires_at, null);
+  const tourHours = (Date.parse(tourRow.tour_link_expires_at) - Date.now()) / 3600000;
+  assert.ok(tourHours > 47.9 && tourHours < 48.1);
+
+  const bothApproved = await postForm(env, `/admin/requests/${bothId}`, cookie, `csrf=${csrf}&status=approved&return_status=approved`);
+  assert.equal(bothApproved.status, 303);
+  assert.equal(env.sends.length, 2);
+  assert.equal(env.sends[1].subject, "Your SPHERE demo and product tour");
+  assert.match(env.sends[1].text, /https:\/\/video\.spheresce\.com\/v\//);
+  assert.match(env.sends[1].text, /https:\/\/tour\.spheresce\.com\/t\//);
+  assertNoBannedPunctuation(env.sends[1].text);
+  const bothRow = db.prepare("SELECT video_link_expires_at, tour_link_expires_at FROM demo_requests WHERE id = ?").get(bothId);
+  assert.ok(bothRow.video_link_expires_at);
+  assert.ok(bothRow.tour_link_expires_at);
+  const demoDays = (Date.parse(bothRow.video_link_expires_at) - Date.now()) / 86400000;
+  const bothTourHours = (Date.parse(bothRow.tour_link_expires_at) - Date.now()) / 3600000;
+  assert.ok(demoDays > 6.9 && demoDays < 7.1);
+  assert.ok(bothTourHours > 47.9 && bothTourHours < 48.1);
+
+  const page = await worker.fetch(
+    new Request("https://worker.test/admin?status=approved", { headers: { Cookie: `sphere_admin=${cookie}` } }),
+    env
+  );
+  const html = await page.text();
+  assert.match(html, /Tour link expires /);
+  assert.match(html, /Demo link expires /);
+
+  const firstTourLink = env.sends[0].text.match(/https:\/\/tour\.spheresce\.com\/t\/\S+/)[0];
+  const renewed = await postForm(env, `/admin/requests/${tourId}/new-link`, cookie, `csrf=${csrf}&return_status=approved`);
+  assert.equal(renewed.status, 303);
+  assert.equal(env.sends.length, 3);
+  const secondTourLink = env.sends[2].text.match(/https:\/\/tour\.spheresce\.com\/t\/\S+/)[0];
+  assert.notEqual(firstTourLink, secondTourLink);
+
+  const rejected = await postForm(env, `/admin/requests/${bothId}`, cookie, `csrf=${csrf}&status=rejected`);
+  assert.equal(rejected.status, 303);
+  const cleared = db.prepare("SELECT video_link_expires_at, tour_link_expires_at FROM demo_requests WHERE id = ?").get(bothId);
+  assert.equal(cleared.video_link_expires_at, null);
+  assert.equal(cleared.tour_link_expires_at, null);
+});
+
+test("a missing tour link lifetime defaults to 48 hours", () => {
+  assert.equal(tourLinkTtlHours({}), 48);
+  assert.equal(tourLinkTtlHours({ TOUR_LINK_TTL_HOURS: "0" }), 48);
+  assert.equal(tourLinkTtlHours({ TOUR_LINK_TTL_HOURS: "48" }), 48);
+  const rendered = renderApprovalEmail(
+    { full_name: "Jordan Lee", request_type: "Product tour request" },
+    "",
+    "",
+    `${TOUR}/t/example.token`,
+    "2026-12-02T15:04:00.000Z"
+  );
+  assert.equal(rendered.subject, "Your SPHERE product tour");
+  assert.match(rendered.text, /https:\/\/tour\.spheresce\.com\/t\/example\.token/);
+  assert.match(rendered.text, /expires on December 2, 2026 UTC\./);
+  assertNoBannedPunctuation(rendered.text);
+  assertNoBannedPunctuation(rendered.html);
 });
 
 test("a failed new link stays visible and a claimed reissue can expire", async () => {

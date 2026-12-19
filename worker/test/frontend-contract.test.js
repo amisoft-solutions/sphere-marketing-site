@@ -24,6 +24,8 @@ const customerFiles = [
   "worker/src/index.js",
   "worker/src/admin.js",
   "worker/src/email.js",
+  "worker/src/tour.js",
+  "worker/src/video-token.js",
   "worker/src/http.js",
   "worker/src/cors.js",
   "worker/src/rate-limit.js",
@@ -66,6 +68,12 @@ test("the contact section keeps its copy and replaces the mailto with the form",
   assert.match(html, /name="phone"/);
   assert.match(html, /name="fax_number"/);
   assert.match(html, /name="requestType"/);
+  assert.match(html, /value="Demo request"/);
+  assert.match(html, /value="Product tour request"/);
+  assert.match(html, /value="Demo and product tour request"/);
+  assert.match(html, /Demo video/);
+  assert.match(html, /Product tour/);
+  assert.match(html, />\s*Both\s*</);
   assert.equal(html.includes('name="country"'), false);
   assert.equal(html.includes('name="organizationType"'), false);
   assert.equal(html.includes('name="interest"'), false);
@@ -77,6 +85,11 @@ test("the contact section keeps its copy and replaces the mailto with the form",
   assert.equal(html.includes("#contact?type=demo"), false);
   assert.match(read("demo-form.js"), /#demo-request-form/);
   assert.match(read("demo-form.js"), /#contact\?type=demo/);
+  assert.match(read("demo-form.js"), /#contact\?type=tour/);
+  assert.match(read("demo-form.js"), /type === "tour"/);
+  assert.match(read("demo-form.js"), /REQUEST_TYPE_TOUR/);
+  assert.match(read("shared/demo-request-validate.js"), /Product tour request/);
+  assert.match(read("shared/demo-request-validate.js"), /Demo and product tour request/);
   assert.match(read("main.js"), /site-nav/);
   assert.match(read("config.js"), /https:\/\/sphere-demo-requests\.aged-bonus-5453\.workers\.dev\/api\/demo-requests/);
   assert.equal(read("config.js").includes("<account>"), false);
@@ -91,6 +104,8 @@ test("demo request migrations do not drop columns", () => {
   const names = readdirSync(new URL("worker/migrations/", root));
   assert.ok(names.includes("0001_init.sql"));
   assert.ok(names.includes("0004_consent_nullable.sql"));
+  assert.ok(names.includes("0005_tour_link.sql"));
+  assert.match(read("worker/migrations/0005_tour_link.sql"), /ADD COLUMN tour_link_expires_at TEXT/);
   for (const name of names) {
     const sql = read(`worker/migrations/${name}`);
     assert.equal(/drop\s+column/i.test(sql), false, name);
@@ -114,6 +129,10 @@ test("worker config matches production email settings and keeps localhost closed
   assert.equal(toml.includes("allowed_destination_addresses"), false);
   assert.equal(toml.includes("destination_address"), false);
   assert.match(toml, /ALLOW_LOCALHOST = "false"/);
+  assert.match(toml, /TOUR_URL = "https:\/\/tour\.spheresce\.com"/);
+  assert.match(toml, /TOUR_LINK_TTL_HOURS = "48"/);
+  assert.match(toml, /pattern = "tour\.spheresce\.com"/);
+  assert.match(toml, /VIDEO_LINK_TTL_DAYS = "7"/);
   assert.match(toml, /database_id = "<d1-database-id>"/);
   assert.match(toml, /https:\/\/www\.spheresce\.com/);
   assert.equal(toml.includes("github.io"), false);

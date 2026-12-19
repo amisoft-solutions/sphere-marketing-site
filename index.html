@@ -530,8 +530,26 @@
             <label for="fax-number">Fax</label>
             <input id="fax-number" name="fax_number" type="text" tabindex="-1" autocomplete="off" value="" />
           </div>
-          <input type="hidden" id="request-type" name="requestType" value="Demo request" />
           <input type="hidden" id="form-loaded-at" name="formLoadedAt" value="" />
+
+          <fieldset id="request-type" aria-describedby="request-type-error">
+            <legend>What would you like to see</legend>
+            <div class="choice-list">
+              <label class="choice-field">
+                <input type="radio" name="requestType" value="Demo request" checked />
+                Demo video
+              </label>
+              <label class="choice-field">
+                <input type="radio" name="requestType" value="Product tour request" />
+                Product tour
+              </label>
+              <label class="choice-field">
+                <input type="radio" name="requestType" value="Demo and product tour request" />
+                Both
+              </label>
+            </div>
+            <p id="request-type-error" class="field-error"></p>
+          </fieldset>
 
           <fieldset>
             <legend>How the SPHERE team can reach you</legend>
