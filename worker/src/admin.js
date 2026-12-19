@@ -66,6 +66,7 @@ function adminUi() {
     formatWhen,
     loginPage: (request, error, status) => html(loginDocument(request, error), status),
     redirectHeaders: (extra = {}) => adminHeaders(extra),
+    cookieDomain: (request) => (onAdminHost(request) ? ADMIN_HOST : ""),
   };
 }
 
@@ -607,7 +608,7 @@ function layout(title, body) {
     header, main { padding: 20px; }
     header { background: #0A3D6F; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
     h1 { margin: 0; font-size: 1.35rem; color: inherit; }
-    main { max-width: 1100px; margin: 0 auto; }
+    main { max-width: 1280px; margin: 0 auto; }
     a { color: #0A3D6F; }
     button { font: inherit; font-weight: 650; background: #0A3D6F; color: #fff; border: 0; border-radius: 999px; padding: 0.45rem 0.9rem; cursor: pointer; }
     header button { background: #fff; color: #0A3D6F; }
@@ -619,16 +620,18 @@ function layout(title, body) {
     .note { color: #4A5A6A; }
     .alert { background: #FDECEC; color: #6F1D1D; padding: 0.7rem 0.9rem; border-radius: 10px; }
     .notice { background: #E7F4EA; color: #1D4A2A; padding: 0.7rem 0.9rem; border-radius: 10px; }
-    .badge { display: inline-block; background: #FFF4D6; color: #6A4B00; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.85rem; }
+    .badge { display: inline-block; background: #FFF4D6; color: #6A4B00; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.85rem; white-space: nowrap; }
     .tabs, .filters { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; margin: 1rem 0; }
     .tabs a[aria-current="page"], .filters a[aria-current="page"] { font-weight: 800; text-decoration: none; }
     .stack { background: #fff; border: 1px solid #E4DFD6; border-radius: 12px; padding: 0.4rem 1rem 1rem; margin-bottom: 1.2rem; }
     .table-wrap { overflow-x: auto; background: #fff; border: 1px solid #E4DFD6; border-radius: 12px; }
-    table { width: 100%; border-collapse: collapse; }
+    table { width: 100%; min-width: 1100px; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #E4DFD6; padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }
     th { font-size: 0.82rem; }
+    .actions { min-width: 16.5rem; }
     .actions form { display: inline; margin: 0 0.35rem 0.35rem 0; }
     .actions button { margin-bottom: 0.35rem; }
+    .actions input[type="datetime-local"] { width: 100%; max-width: 16rem; }
     dl { margin: 0.5rem 0 0; }
     dt { font-weight: 700; }
     dd { margin: 0 0 0.45rem; white-space: pre-wrap; }

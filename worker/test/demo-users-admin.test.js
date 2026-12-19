@@ -47,6 +47,34 @@ function oneTimePasswordFrom(html) {
   return match[1];
 }
 
+function flashCookieFrom(response) {
+  const cookies = typeof response.headers.getSetCookie === "function"
+    ? response.headers.getSetCookie()
+    : [response.headers.get("Set-Cookie") || ""];
+  for (const header of cookies) {
+    const match = String(header).match(/sphere_admin_notice=([^;]*)/);
+    if (match) return decodeURIComponent(match[1]);
+  }
+  return "";
+}
+
+async function followUsersNotice(env, cookie, response, base = ADMIN) {
+  assert.equal(response.status, 303);
+  const notice = flashCookieFrom(response);
+  assert.ok(notice);
+  const path = base === ADMIN ? "/users" : "/admin/users";
+  const page = await worker.fetch(
+    new Request(`${base}${path}`, {
+      headers: { Cookie: `sphere_admin=${cookie}; sphere_admin_notice=${encodeURIComponent(notice)}` },
+    }),
+    env
+  );
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("Set-Cookie") || "", /sphere_admin_notice=;|sphere_admin_notice=.*Max-Age=0/);
+  return { page, html, notice };
+}
+
 async function postUsers(env, cookie, path, body, base = ADMIN) {
   return worker.fetch(
     new Request(`${base}${path}`, {
@@ -119,7 +147,7 @@ test("every demo user mutation requires a session and a CSRF token", async () =>
     "/users",
     `csrf=${encodeURIComponent(csrf)}&email=Alex.Kim@ExampleCorp.com&name=Alex%20Kim&role=prospect`
   );
-  assert.equal(add.status, 200);
+  assert.equal(add.status, 303);
   const user = db.prepare("SELECT * FROM demo_users").get();
   assert.equal(user.email, "alex.kim@examplecorp.com");
 
@@ -154,8 +182,8 @@ test("adding a user normalizes email, shows the one-time password once, and stor
     "/users",
     `csrf=${encodeURIComponent(csrf)}&email=%20Alex.Kim%40ExampleCorp.com%20&name=Alex%20Kim&role=prospect&expires_at=2026-12-31T15:30`
   );
-  const createdHtml = await created.text();
-  assert.equal(created.status, 200);
+  const shown = await followUsersNotice(env, cookie, created);
+  const createdHtml = shown.html;
   const password = oneTimePasswordFrom(createdHtml);
   assert.equal(password.length >= 16, true);
   const row = db.prepare("SELECT * FROM demo_users").get();
@@ -253,7 +281,7 @@ test("reset password shows a new secret once, clears lockout, and deletes sessio
     "/users",
     `csrf=${encodeURIComponent(csrf)}&email=alex.kim@examplecorp.com&name=Alex%20Kim&role=prospect`
   );
-  const firstPassword = oneTimePasswordFrom(await created.text());
+  const firstPassword = oneTimePasswordFrom((await followUsersNotice(env, cookie, created)).html);
   const user = db.prepare("SELECT * FROM demo_users").get();
   db.prepare(
     "UPDATE demo_users SET failed_attempts = 4, locked_until = ?, must_change_password = 0 WHERE id = ?"
@@ -263,8 +291,8 @@ test("reset password shows a new secret once, clears lockout, and deletes sessio
   ).run("e".repeat(64), user.id, "2026-12-19T00:00:00.000Z", "2099-01-01T00:00:00.000Z");
 
   const reset = await postUsers(env, cookie, `/users/${user.id}/reset-password`, `csrf=${encodeURIComponent(csrf)}`);
-  const resetHtml = await reset.text();
-  assert.equal(reset.status, 200);
+  const shown = await followUsersNotice(env, cookie, reset);
+  const resetHtml = shown.html;
   const secondPassword = oneTimePasswordFrom(resetHtml);
   assert.notEqual(secondPassword, firstPassword);
   const updated = db.prepare("SELECT * FROM demo_users WHERE id = ?").get(user.id);

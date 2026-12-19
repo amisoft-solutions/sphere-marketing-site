@@ -2,7 +2,9 @@ import {
   generateOneTimePassword,
   hashDemoPassword,
 } from "./demo-password.js";
-import { escapeHtml, readBodyObject, timingSafeEqual } from "./http.js";
+import { cookieIsSecure, cookieValue, escapeHtml, readBodyObject, timingSafeEqual } from "./http.js";
+
+const FLASH_COOKIE = "sphere_admin_notice";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLES = ["team", "prospect"];
@@ -32,7 +34,10 @@ export async function handleDemoUsers(request, env, route, ui) {
 async function listUsersPage(request, env, ui) {
   const session = await ui.loadSession(request, env);
   if (!session) return ui.loginPage(request, "", 200);
-  return usersPage(request, env, session.csrf_token, ui);
+  const notice = readFlashNotice(request);
+  const response = await usersPage(request, env, session.csrf_token, ui, notice ? { notice } : {});
+  if (!notice) return response;
+  return withFlashCookie(response, request, env, ui, "", 0);
 }
 
 async function addUser(request, env, ui) {
@@ -80,10 +85,12 @@ async function addUser(request, env, ui) {
     throw err;
   }
 
-  return usersPage(request, env, session.csrf_token, ui, {
-    notice: `One-time password for ${email} is ${oneTimePassword}. Copy it now. It will not be shown again.`,
-    oneTimePassword,
-  });
+  return redirectWithNotice(
+    request,
+    env,
+    ui,
+    `One-time password for ${email} is ${oneTimePassword}. Copy it now. It will not be shown again.`
+  );
 }
 
 async function mutateUser(request, env, id, action, ui) {
@@ -121,10 +128,12 @@ async function mutateUser(request, env, id, action, ui) {
       .bind(passwordHash, now, id)
       .run();
     await deleteUserSessions(env, id);
-    return usersPage(request, env, session.csrf_token, ui, {
-      notice: `One-time password for ${user.email} is ${oneTimePassword}. Copy it now. It will not be shown again.`,
-      oneTimePassword,
-    });
+    return redirectWithNotice(
+      request,
+      env,
+      ui,
+      `One-time password for ${user.email} is ${oneTimePassword}. Copy it now. It will not be shown again.`
+    );
   }
   if (action === "expiry") {
     const expiry = parseExpiresAt(body.expires_at);
@@ -178,6 +187,41 @@ function redirectUsers(request, ui) {
     status: 303,
     headers: ui.redirectHeaders({ Location: ui.route(request, "/users") }),
   });
+}
+
+function redirectWithNotice(request, env, ui, notice) {
+  const response = redirectUsers(request, ui);
+  return withFlashCookie(response, request, env, ui, notice, 60);
+}
+
+function readFlashNotice(request) {
+  const raw = cookieValue(request, FLASH_COOKIE);
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw).slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
+function withFlashCookie(response, request, env, ui, notice, maxAge) {
+  const headers = new Headers(response.headers);
+  headers.append("Set-Cookie", flashCookie(request, env, ui, notice, maxAge));
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function flashCookie(request, env, ui, notice, maxAge) {
+  const parts = [
+    `${FLASH_COOKIE}=${encodeURIComponent(notice)}`,
+    "HttpOnly",
+    "SameSite=Strict",
+    "Path=/",
+    `Max-Age=${maxAge}`,
+  ];
+  const domain = ui.cookieDomain(request);
+  if (domain) parts.push(`Domain=${domain}`);
+  if (cookieIsSecure(request, env)) parts.push("Secure");
+  return parts.join("; ");
 }
 
 async function usersPage(request, env, csrf, ui, banner = {}, status = 200) {
