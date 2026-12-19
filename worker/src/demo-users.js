@@ -2,6 +2,7 @@ import {
   generateOneTimePassword,
   hashDemoPassword,
 } from "./demo-password.js";
+import { sendDemoUserInviteEmail, sendDemoUserResetEmail } from "./email.js";
 import { cookieIsSecure, cookieValue, escapeHtml, readBodyObject, timingSafeEqual } from "./http.js";
 
 const FLASH_COOKIE = "sphere_admin_notice";
@@ -85,11 +86,14 @@ async function addUser(request, env, ui) {
     throw err;
   }
 
+  const mail = await deliverDemoUserEmail(() =>
+    sendDemoUserInviteEmail(env, { email, name, expires_at: expiry.value }, oneTimePassword)
+  );
   return redirectWithNotice(
     request,
     env,
     ui,
-    `One-time password for ${email} is ${oneTimePassword}. Copy it now. It will not be shown again.`
+    credentialNotice("invite", email, oneTimePassword, mail)
   );
 }
 
@@ -100,7 +104,7 @@ async function mutateUser(request, env, id, action, ui) {
   const body = await readBodyObject(request);
   if (!csrfOk(body, session.csrf_token)) return expiredPage(request, ui);
 
-  const user = await env.DB.prepare("SELECT id, email FROM demo_users WHERE id = ?").bind(id).first();
+  const user = await env.DB.prepare("SELECT id, email, name, expires_at FROM demo_users WHERE id = ?").bind(id).first();
   if (!user) return ui.text("Not found", 404);
   const now = new Date().toISOString();
 
@@ -128,11 +132,12 @@ async function mutateUser(request, env, id, action, ui) {
       .bind(passwordHash, now, id)
       .run();
     await deleteUserSessions(env, id);
+    const mail = await deliverDemoUserEmail(() => sendDemoUserResetEmail(env, user, oneTimePassword));
     return redirectWithNotice(
       request,
       env,
       ui,
-      `One-time password for ${user.email} is ${oneTimePassword}. Copy it now. It will not be shown again.`
+      credentialNotice("reset", user.email, oneTimePassword, mail)
     );
   }
   if (action === "expiry") {
@@ -198,7 +203,7 @@ function readFlashNotice(request) {
   const raw = cookieValue(request, FLASH_COOKIE);
   if (!raw) return "";
   try {
-    return decodeURIComponent(raw).slice(0, 300);
+    return decodeURIComponent(raw).slice(0, 1000);
   } catch {
     return "";
   }
@@ -272,7 +277,7 @@ function usersDocument(request, csrf, users, banner, ui) {
       ${adminSectionNav(request, "users", ui)}
       ${notice}
       ${error}
-      <p class="note">Add a person, then share the one-time password out of band. The password is shown once.</p>
+      <p class="note">Add a person to email them a one-time password. The password is also shown once on this page.</p>
       <form class="stack" method="post" action="${ui.route(request, "/users")}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}" />
         <label for="email">Email</label>
@@ -408,4 +413,21 @@ function isLocked(user) {
 function isUniqueEmailError(err) {
   const message = String((err && err.message) || err || "");
   return /unique/i.test(message) && /email/i.test(message);
+}
+
+async function deliverDemoUserEmail(send) {
+  try {
+    return await send();
+  } catch {
+    console.error("demo user email failed");
+    return { sent: false, reason: "error" };
+  }
+}
+
+function credentialNotice(kind, email, oneTimePassword, mail) {
+  const label = kind === "reset" ? "Password reset" : "Invite";
+  const mailLine = mail && mail.sent
+    ? `${label} email sent to ${email}.`
+    : `${label} email failed to send to ${email}. Share the temporary password manually.`;
+  return `One-time password for ${email} is ${oneTimePassword}. ${mailLine} Copy it now. It will not be shown again.`;
 }

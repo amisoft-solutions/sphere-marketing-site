@@ -13,6 +13,8 @@ The queue works with email turned off. `NOTIFY_EMAIL_ENABLED` defaults to `false
 
 The admin password and the notification recipient are Worker secrets. They are not in this repo and not in the marketing page.
 
+Demo users are managed at `https://admin.spheresce.com/users`. Adding a user or resetting a password emails that person a one-time password and a link to `DEMO_LOGIN_URL` (`https://demo.spheresce.com/login.html` by default). The same password is still shown once on the admin page. If mail is unconfigured or the send fails, the user stays in D1 and the admin notice says to share the temporary password manually.
+
 ## Free tier
 
 Workers and D1 both have a free tier that covers this queue. Rate limiting uses a D1 counter table, not the paid Workers rate-limiting binding. No paid add-on is required.
@@ -154,6 +156,12 @@ Approving a request claims the row when it has not been sent and there is no cla
 
 Admin notification mail is separate. See the next section.
 
+## Demo user mail
+
+Adding a demo user on `/users` sends an invite to that address. Resetting a password sends a new one-time password. Both messages use the same `SEND_EMAIL` binding and `EMAIL_FROM` as approval mail, from `no-reply@spheresce.com`. They include the username, the temporary password, and `DEMO_LOGIN_URL`. The default login URL is `https://demo.spheresce.com/login.html`. The message signs off as the SPHERE team.
+
+The admin page still shows the one-time password after add or reset. The notice says whether the email was sent. A missing binding, a thrown send, or any other send failure leaves the D1 row in place and asks the admin to share the temporary password manually. The Worker does not return 500 for that mail failure. Temporary passwords are not written to logs.
+
 ## Email
 
 New requests always appear in D1 and on `/admin`. Production also sends an alert to the internal inbox in `NOTIFY_TO` (`info@amisoftsolutions.net`). The alert goes through the same `SEND_EMAIL` binding as approval mail, from `Logic Pursuits <no-reply@spheresce.com>`, so it needs no extra DNS. `EMAIL_PROVIDER` must be `cloudflare_email` for the alert to send. With `off` the Worker skips it.
@@ -207,7 +215,8 @@ Approval mail uses Email Sending on spheresce.com, which is the `cf-bounce` reco
 | `src/index.js` | Public `POST /api/demo-requests`, plus hostname routing for the video and admin hosts |
 | `../shared/demo-request-validate.js` | Shared validation. The marketing page imports this file. Do not put secrets or an endpoint in it. |
 | `src/admin.js` | Admin queue, including `admin.spheresce.com` |
-| `src/email.js` | Admin alerts and approval mail |
+| `src/email.js` | Admin alerts, approval mail, and demo user invite or reset mail |
+| `src/demo-users.js` | Demo user admin page, including invite and password-reset mail |
 | `migrations/0001_init.sql` | D1 schema |
 | `migrations/0002_approval_email.sql` | Approval email columns |
 | `migrations/0003_video_link.sql` | Current video-link expiry |

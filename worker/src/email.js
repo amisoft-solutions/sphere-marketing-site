@@ -197,6 +197,135 @@ export function formatVideoExpiry(value) {
   return `${formatted} UTC`;
 }
 
+export const DEFAULT_DEMO_LOGIN_URL = "https://demo.spheresce.com/login.html";
+export const DEMO_TEAM_CONTACT = "hello@spheresce.com";
+
+export function demoLoginUrl(env) {
+  const raw = typeof env?.DEMO_LOGIN_URL === "string" ? env.DEMO_LOGIN_URL.trim() : "";
+  return raw || DEFAULT_DEMO_LOGIN_URL;
+}
+
+export function formatDemoUserExpiry(value) {
+  let millis = NaN;
+  if (value instanceof Date) millis = value.getTime();
+  else if (typeof value === "number") millis = value < 1e12 ? value * 1000 : value;
+  else if (typeof value === "string" && value.trim()) millis = Date.parse(value);
+  if (!Number.isFinite(millis)) return "";
+  const date = new Date(millis);
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  const clock = [hours, minutes].join(":");
+  return `${formatted} at ${clock} UTC`;
+}
+
+function demoUserFields(user, oneTimePassword, loginUrl) {
+  const name = String((user && (user.name || user.fullName)) || "").trim();
+  const email = String((user && (user.email || user.workEmail)) || "").trim();
+  const password = String(oneTimePassword || "");
+  const url = String(loginUrl || DEFAULT_DEMO_LOGIN_URL).trim() || DEFAULT_DEMO_LOGIN_URL;
+  const expiresAt = user && (user.expires_at || user.expiresAt);
+  const expiry = formatDemoUserExpiry(expiresAt);
+  return { name, email, password, url, expiry };
+}
+
+function demoCredentialCopy(kind) {
+  if (kind === "reset") {
+    return {
+      subject: "Your SPHERE demo password was reset",
+      intro: "Your SPHERE demo password was reset.",
+      prompt: "You will be prompted to set a new password on sign-in.",
+    };
+  }
+  return {
+    subject: "Your SPHERE demo access",
+    intro: "A SPHERE demo account is ready for you.",
+    prompt: "You will be prompted to set your own password on first sign-in.",
+  };
+}
+
+export function renderDemoUserCredentialEmail(kind, user, oneTimePassword, loginUrl) {
+  const copy = demoCredentialCopy(kind);
+  const fields = demoUserFields(user, oneTimePassword, loginUrl);
+  const greeting = fields.name ? `Hello ${fields.name},` : "Hello,";
+  const expiryLine = fields.expiry ? `This account expires on ${fields.expiry}.` : "";
+  const textLines = [
+    greeting,
+    "",
+    copy.intro,
+    "",
+    `Username - ${fields.email}`,
+    `Temporary password - ${fields.password}`,
+    `Sign in - ${fields.url}`,
+    "",
+    copy.prompt,
+  ];
+  if (expiryLine) textLines.push(expiryLine);
+  textLines.push("", "Thanks,", "the SPHERE team", DEMO_TEAM_CONTACT);
+
+  const htmlParts = [
+    `<p>${fields.name ? `Hello ${escapeHtml(fields.name)},` : "Hello,"}</p>`,
+    `<p>${escapeHtml(copy.intro)}</p>`,
+    `<p>Username - ${escapeHtml(fields.email)}<br />Temporary password - ${escapeHtml(fields.password)}<br />Sign in - <a href="${escapeHtml(fields.url)}">${escapeHtml(fields.url)}</a></p>`,
+    `<p>${escapeHtml(copy.prompt)}</p>`,
+  ];
+  if (expiryLine) htmlParts.push(`<p>${escapeHtml(expiryLine)}</p>`);
+  htmlParts.push(
+    "<p>Thanks,</p>",
+    "<p>the SPHERE team</p>",
+    `<p>${escapeHtml(DEMO_TEAM_CONTACT)}</p>`
+  );
+
+  return { subject: copy.subject, text: textLines.join("\n"), html: htmlParts.join("") };
+}
+
+export function renderDemoUserInviteEmail(user, oneTimePassword, loginUrl) {
+  return renderDemoUserCredentialEmail("invite", user, oneTimePassword, loginUrl);
+}
+
+export function renderDemoUserResetEmail(user, oneTimePassword, loginUrl) {
+  return renderDemoUserCredentialEmail("reset", user, oneTimePassword, loginUrl);
+}
+
+async function sendDemoUserCredentialEmail(env, kind, user, oneTimePassword) {
+  try {
+    const to = String((user && (user.email || user.workEmail)) || "").trim();
+    const fromRaw = typeof env?.EMAIL_FROM === "string" ? env.EMAIL_FROM.trim() : "";
+    if (!to || !fromRaw) return { sent: false, reason: "unconfigured" };
+    if (!env?.SEND_EMAIL || typeof env.SEND_EMAIL.send !== "function") {
+      return { sent: false, reason: "missing-binding" };
+    }
+    const message = renderDemoUserCredentialEmail(kind, user, oneTimePassword, demoLoginUrl(env));
+    const result = await env.SEND_EMAIL.send({
+      to,
+      from: parseFromAddress(fromRaw),
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    });
+    if (result && (result.sent === false || result.success === false)) {
+      return { sent: false, reason: "provider-error" };
+    }
+    return { sent: true };
+  } catch {
+    console.error("demo user email failed");
+    return { sent: false, reason: "error" };
+  }
+}
+
+export async function sendDemoUserInviteEmail(env, user, oneTimePassword) {
+  return sendDemoUserCredentialEmail(env, "invite", user, oneTimePassword);
+}
+
+export async function sendDemoUserResetEmail(env, user, oneTimePassword) {
+  return sendDemoUserCredentialEmail(env, "reset", user, oneTimePassword);
+}
+
 function requestTypeOf(row) {
   const value = row && (row.request_type || row.requestType);
   return typeof value === "string" && value.trim() ? value.trim() : REQUEST_TYPE_DEMO;
