@@ -49,7 +49,9 @@ test("customer-facing files do not name other companies or an inbox", () => {
       assert.equal(pattern.test(text), false, `${path} contains ${word}`);
     }
     const allowedFrom = ["no-reply@", "spheresce.com"].join("");
-    assert.equal(email.test(text.split(allowedFrom).join("")), false, `${path} contains an email address`);
+    const allowedContact = ["hello@", "spheresce.com"].join("");
+    const withoutAllowed = text.split(allowedFrom).join("").split(allowedContact).join("");
+    assert.equal(email.test(withoutAllowed), false, `${path} contains an email address`);
     assert.equal(text.includes("mailto:"), false, path);
   }
 });
@@ -136,6 +138,8 @@ test("worker config matches production email settings and keeps localhost closed
   assert.match(toml, /ALLOW_LOCALHOST = "false"/);
   assert.match(toml, /TOUR_URL = "https:\/\/tour\.spheresce\.com"/);
   assert.match(toml, /TOUR_LINK_TTL_HOURS = "48"/);
+  assert.match(toml, /DEMO_LOGIN_URL = "https:\/\/demo\.spheresce\.com\/login\.html"/);
+  assert.equal(/^\s*ADMIN_PASSWORD\s*=/m.test(toml), false);
   assert.match(toml, /pattern = "tour\.spheresce\.com"/);
   assert.match(toml, /VIDEO_LINK_TTL_DAYS = "7"/);
   assert.match(toml, /database_id = "<d1-database-id>"/);

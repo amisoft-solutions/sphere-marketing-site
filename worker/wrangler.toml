@@ -45,6 +45,8 @@ VIDEO_URL = "https://video.spheresce.com"
 VIDEO_LINK_TTL_DAYS = "7"
 TOUR_URL = "https://tour.spheresce.com"
 TOUR_LINK_TTL_HOURS = "48"
+# Demo sign-in page linked from invite and password-reset mail.
+DEMO_LOGIN_URL = "https://demo.spheresce.com/login.html"
 
 # Recipients stay unrestricted. The sender cannot drift from this address.
 # Arbitrary recipients require Workers Paid.
