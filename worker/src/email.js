@@ -220,7 +220,7 @@ export function renderApprovalEmail(row, link, expiresAt, tourLink, tourExpiresA
   const wantsDemo = requestIncludesDemo(requestType);
   const wantsTour = requestIncludesTour(requestType);
   const demoUrl = wantsDemo ? String(link || "").trim() : "";
-  const tourUrl = wantsTour ? String(tourLink || (wantsDemo ? "" : link) || "").trim() : "";
+  const tourUrl = wantsTour ? String(tourLink || "").trim() : "";
   const demoExpiry = wantsDemo ? expiresAt : "";
   const tourExpiry = wantsTour ? (tourExpiresAt || (wantsDemo ? "" : expiresAt)) : "";
   const greeting = name ? `Hello ${name},` : "Hello,";

@@ -108,8 +108,7 @@ function applyLocationPreset() {
     if (hashType || searchType) presetRequestType(hashType || searchType);
     return;
   }
-  if (!isContactHash(hash) && !(hash === "" && (searchType === REQUEST_TYPE_DEMO || searchType === REQUEST_TYPE_TOUR || searchType === REQUEST_TYPE_BOTH))) {
-    presetRequestType(REQUEST_TYPE_DEMO);
+  if (!isContactHash(hash) && !(hash === "" && searchType)) {
     return;
   }
   presetRequestType(hashType || searchType || REQUEST_TYPE_DEMO);
