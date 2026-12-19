@@ -1,5 +1,6 @@
 # SPHERE demo-request Worker. The public API stays on a workers.dev hostname.
 # video.spheresce.com is a Worker custom domain for expiring links only.
+# tour.spheresce.com is a Worker custom domain for 48-hour product tour access.
 # admin.spheresce.com is a Worker custom domain for the admin queue. workers.dev /admin stays as a fallback.
 # Approval mail and new-request alerts are on in production. See README "Approval email" and "Email".
 #
@@ -41,6 +42,8 @@ APPROVAL_EMAIL_ENABLED = "true"
 EMAIL_FROM = "Logic Pursuits <no-reply@spheresce.com>"
 VIDEO_URL = "https://video.spheresce.com"
 VIDEO_LINK_TTL_DAYS = "7"
+TOUR_URL = "https://tour.spheresce.com"
+TOUR_LINK_TTL_HOURS = "48"
 
 # Recipients stay unrestricted. The sender cannot drift from this address.
 # Arbitrary recipients require Workers Paid.
@@ -50,6 +53,10 @@ allowed_sender_addresses = ["no-reply@spheresce.com"]
 
 [[routes]]
 pattern = "video.spheresce.com"
+custom_domain = true
+
+[[routes]]
+pattern = "tour.spheresce.com"
 custom_domain = true
 
 [[routes]]

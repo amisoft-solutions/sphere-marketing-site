@@ -4,6 +4,7 @@ import { maybeNotify } from "./email.js";
 import { baseHeaders, clientIp, json, readJson } from "./http.js";
 import { consumeRateLimit, demoLimit, demoWindowMs, rateBucket } from "./rate-limit.js";
 import { validateDemoRequest } from "../../shared/demo-request-validate.js";
+import { handleTour, TOUR_HOST } from "./tour.js";
 import { handleVideo } from "./video.js";
 
 const RETRY = "Something went wrong while sending your request. Please try again.";
@@ -17,6 +18,7 @@ export default {
 export async function handleRequest(request, env) {
   const url = new URL(request.url);
   if (url.hostname === "video.spheresce.com") return handleVideo(request, env);
+  if (url.hostname === TOUR_HOST) return handleTour(request, env);
   if (url.hostname === ADMIN_HOST) return handleAdminHost(request, env);
   try {
     return await handlePublic(request, env);

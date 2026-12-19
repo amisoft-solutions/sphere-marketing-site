@@ -1,4 +1,9 @@
-import { validateDemoRequest } from "./shared/demo-request-validate.js";
+import {
+  REQUEST_TYPE_BOTH,
+  REQUEST_TYPE_DEMO,
+  REQUEST_TYPE_TOUR,
+  validateDemoRequest,
+} from "./shared/demo-request-validate.js";
 
 var FIELD_IDS = {
   fullName: "full-name",
@@ -18,9 +23,36 @@ function reducedMotion() {
   return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function presetRequestType() {
-  var input = document.getElementById("request-type");
-  if (input) input.value = "Demo request";
+function requestTypeFromQuery(query) {
+  var type = new URLSearchParams(query || "").get("type");
+  if (type === "tour") return REQUEST_TYPE_TOUR;
+  if (type === "both") return REQUEST_TYPE_BOTH;
+  if (type === "demo") return REQUEST_TYPE_DEMO;
+  return "";
+}
+
+function requestTypeFromHref(href) {
+  var hashIndex = href.indexOf("#");
+  if (hashIndex === -1) return "";
+  var hash = href.slice(hashIndex);
+  var queryIndex = hash.indexOf("?");
+  if (queryIndex === -1) {
+    if (hash === "#contact" || hash === FORM_HASH) return REQUEST_TYPE_DEMO;
+    return "";
+  }
+  return requestTypeFromQuery(hash.slice(queryIndex + 1));
+}
+
+function setRequestType(value) {
+  var radios = document.querySelectorAll('input[name="requestType"]');
+  var next = value || REQUEST_TYPE_DEMO;
+  radios.forEach(function (radio) {
+    radio.checked = radio.value === next;
+  });
+}
+
+function presetRequestType(value) {
+  setRequestType(value || REQUEST_TYPE_DEMO);
 }
 
 function scrollToForm() {
@@ -36,19 +68,27 @@ function closeNav() {
   if (toggle) toggle.setAttribute("aria-expanded", "false");
 }
 
-function isLegacyDemoHash(hash) {
+function isContactHash(hash) {
   return hash === "#contact" || hash.indexOf("#contact?") === 0;
+}
+
+function isFormLink(href) {
+  return href === FORM_HASH
+    || href === "#contact"
+    || href === "#contact?type=demo"
+    || href === "#contact?type=tour"
+    || href.indexOf("#contact?") === 0;
 }
 
 function bindDemoLinks() {
   document.querySelectorAll("a[href]").forEach(function (link) {
     var href = link.getAttribute("href") || "";
-    if (href !== FORM_HASH && href !== "#contact" && href !== "#contact?type=demo") return;
+    if (!isFormLink(href)) return;
     link.addEventListener("click", function (event) {
       if (event.defaultPrevented || event.button !== 0) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       closeNav();
-      presetRequestType();
+      presetRequestType(requestTypeFromHref(href) || REQUEST_TYPE_DEMO);
       if (href === FORM_HASH) return;
       event.preventDefault();
       if (window.history && window.history.pushState) {
@@ -60,11 +100,19 @@ function bindDemoLinks() {
 }
 
 function applyLocationPreset() {
-  presetRequestType();
   var hash = window.location.hash || "";
-  var type = new URLSearchParams(window.location.search).get("type");
-  if (hash === FORM_HASH) return;
-  if (!isLegacyDemoHash(hash) && !(hash === "" && type === "demo")) return;
+  var searchType = requestTypeFromQuery(window.location.search);
+  var hashQuery = hash.indexOf("?") === -1 ? "" : hash.slice(hash.indexOf("?") + 1);
+  var hashType = requestTypeFromQuery(hashQuery);
+  if (hash === FORM_HASH) {
+    if (hashType || searchType) presetRequestType(hashType || searchType);
+    return;
+  }
+  if (!isContactHash(hash) && !(hash === "" && (searchType === REQUEST_TYPE_DEMO || searchType === REQUEST_TYPE_TOUR || searchType === REQUEST_TYPE_BOTH))) {
+    presetRequestType(REQUEST_TYPE_DEMO);
+    return;
+  }
+  presetRequestType(hashType || searchType || REQUEST_TYPE_DEMO);
   if (window.history && window.history.replaceState) {
     window.history.replaceState({ demoRequest: true }, "", (window.location.search || "") + FORM_HASH);
   }
@@ -86,7 +134,9 @@ function init() {
 
   form.addEventListener("input", function (event) {
     var target = event.target;
-    if (!target || !target.id) return;
+    if (!target) return;
+    if (target.name === "requestType") clearField("request-type");
+    if (!target.id) return;
     clearField(target.id);
     if (status && status.classList.contains("is-error")) {
       status.hidden = true;
@@ -185,8 +235,9 @@ function readBody(form) {
 
 function valueOf(form, name) {
   var el = form.elements[name];
-  if (!el || typeof el.value !== "string") return "";
-  return el.value;
+  if (!el) return "";
+  if (typeof el.value === "string") return el.value;
+  return "";
 }
 
 function clearField(id) {
@@ -218,8 +269,11 @@ function presentInvalid(status, result) {
   var summary = result.error || "Please check the highlighted fields and try again.";
   if (!first && fields.requestType) summary = fields.requestType;
   showStatus(status, summary, true);
-  if (first) first.focus();
-  else if (status) status.focus();
+  if (first) {
+    if (typeof first.focus === "function") first.focus();
+    var radio = first.querySelector && first.querySelector('input[name="requestType"]');
+    if (radio && typeof radio.focus === "function") radio.focus();
+  } else if (status) status.focus();
 }
 
 function showStatus(status, message, isError) {

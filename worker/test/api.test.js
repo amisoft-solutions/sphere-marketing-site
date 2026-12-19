@@ -67,6 +67,22 @@ test("stores a valid request and keeps the service document free of the admin pa
   assert.match(readFileSync(new URL("../src/index.js", import.meta.url), "utf8"), /consent_to_contact,\s*user_agent[\s\S]*NULL,/);
   assert.equal(row.user_agent, "SpherePreview/1.0");
   assert.equal(row.work_email, "jordan.lee@northwindbio.example");
+  assert.equal(row.request_type, "Demo request");
+});
+
+test("stores tour and combined request types", async () => {
+  const db = createDb();
+  const env = makeEnv(db);
+  const tour = await postDemo(env, payload({ requestType: "Product tour request" }), { ip: "203.0.113.11" });
+  assert.equal(tour.response.status, 201);
+  const both = await postDemo(
+    env,
+    payload({ requestType: "Demo and product tour request", workEmail: "alex.kim@northwindbio.example" }),
+    { ip: "203.0.113.12" }
+  );
+  assert.equal(both.response.status, 201);
+  const types = db.prepare("SELECT request_type FROM demo_requests ORDER BY created_at").all().map((row) => row.request_type);
+  assert.deepEqual(types, ["Product tour request", "Demo and product tour request"]);
 });
 
 test("rejects a disallowed origin, a honeypot, a fast submit, and invalid fields without storing them", async () => {

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isValidEmail, isValidPhone, validateDemoRequest } from "../../shared/demo-request-validate.js";
+import {
+  isValidEmail,
+  isValidPhone,
+  REQUEST_TYPE_BOTH,
+  REQUEST_TYPE_DEMO,
+  REQUEST_TYPE_TOUR,
+  requestIncludesDemo,
+  requestIncludesTour,
+  validateDemoRequest,
+} from "../../shared/demo-request-validate.js";
 
 const NOW = 1_700_000_000_000;
 
@@ -118,4 +127,21 @@ test("rejects markup in names", () => {
   const result = validateDemoRequest(payload({ fullName: "Ann <script>" }), NOW);
   assert.equal(result.ok, false);
   assert.ok(result.fields.fullName);
+});
+
+test("accepts demo, tour, and combined request types", () => {
+  for (const requestType of [REQUEST_TYPE_DEMO, REQUEST_TYPE_TOUR, REQUEST_TYPE_BOTH]) {
+    const result = validateDemoRequest(payload({ requestType }), NOW);
+    assert.equal(result.ok, true, requestType);
+    assert.equal(result.value.requestType, requestType);
+  }
+  assert.equal(requestIncludesDemo(REQUEST_TYPE_DEMO), true);
+  assert.equal(requestIncludesDemo(REQUEST_TYPE_BOTH), true);
+  assert.equal(requestIncludesDemo(REQUEST_TYPE_TOUR), false);
+  assert.equal(requestIncludesTour(REQUEST_TYPE_TOUR), true);
+  assert.equal(requestIncludesTour(REQUEST_TYPE_BOTH), true);
+  assert.equal(requestIncludesTour(REQUEST_TYPE_DEMO), false);
+  const rejected = validateDemoRequest(payload({ requestType: "Something else" }), NOW);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.fields.requestType, "Choose a demo video, a product tour, or both.");
 });

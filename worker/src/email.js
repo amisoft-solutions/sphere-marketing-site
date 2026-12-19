@@ -7,8 +7,9 @@
  * That message goes to the requester and includes the demo video link.
  */
 
+import { requestIncludesDemo, requestIncludesTour, REQUEST_TYPE_DEMO } from "../../shared/demo-request-validate.js";
 import { escapeHtml } from "./http.js";
-import { signVideoToken } from "./video-token.js";
+import { signTourToken, signVideoToken } from "./video-token.js";
 
 export function notificationsEnabled(env) {
   return String(env && env.NOTIFY_EMAIL_ENABLED != null ? env.NOTIFY_EMAIL_ENABLED : "false").toLowerCase() === "true";
@@ -119,6 +120,7 @@ export async function maybeNotify(env, record, options = {}) {
 }
 
 export const REQUIRED_VIDEO_URL = "https://video.spheresce.com";
+export const REQUIRED_TOUR_URL = "https://tour.spheresce.com";
 
 export function approvalEmailEnabled(env) {
   return String(env && env.APPROVAL_EMAIL_ENABLED != null ? env.APPROVAL_EMAIL_ENABLED : "false").toLowerCase() === "true";
@@ -140,6 +142,12 @@ export function videoLinkTtlDays(env) {
   return Math.floor(parsed);
 }
 
+export function tourLinkTtlHours(env) {
+  const parsed = Number(env && env.TOUR_LINK_TTL_HOURS);
+  if (!Number.isFinite(parsed) || parsed < 1) return 48;
+  return Math.floor(parsed);
+}
+
 export async function createVideoLink(env, requestId, now = Date.now(), notBeforeEpoch = 0) {
   const base = typeof env.VIDEO_URL === "string" ? env.VIDEO_URL.trim() : "";
   if (base !== REQUIRED_VIDEO_URL || !env.VIDEO_LINK_SECRET) {
@@ -154,6 +162,23 @@ export async function createVideoLink(env, requestId, now = Date.now(), notBefor
     expiresAt: new Date(expiryEpoch * 1000).toISOString(),
     expiryEpoch,
     days,
+  };
+}
+
+export async function createTourLink(env, requestId, now = Date.now(), notBeforeEpoch = 0) {
+  const base = typeof env.TOUR_URL === "string" ? env.TOUR_URL.trim() : "";
+  if (base !== REQUIRED_TOUR_URL || !env.VIDEO_LINK_SECRET) {
+    throw new Error("Approval email is not configured.");
+  }
+  const hours = tourLinkTtlHours(env);
+  let expiryEpoch = Math.floor(now / 1000) + hours * 3600;
+  if (expiryEpoch <= notBeforeEpoch) expiryEpoch = notBeforeEpoch + 1;
+  const token = await signTourToken(env.VIDEO_LINK_SECRET, requestId, expiryEpoch);
+  return {
+    link: `${base}/t/${token}`,
+    expiresAt: new Date(expiryEpoch * 1000).toISOString(),
+    expiryEpoch,
+    hours,
   };
 }
 
@@ -172,39 +197,64 @@ export function formatVideoExpiry(value) {
   return `${formatted} UTC`;
 }
 
-export function renderApprovalEmail(row, link, expiresAt) {
-  const name = String((row && (row.full_name || row.fullName)) || "").trim();
-  const url = String(link || "").trim();
+function requestTypeOf(row) {
+  const value = row && (row.request_type || row.requestType);
+  return typeof value === "string" && value.trim() ? value.trim() : REQUEST_TYPE_DEMO;
+}
+
+function expiryLineFor(expiresAt, tour) {
   const expiry = formatVideoExpiry(expiresAt);
-  const greeting = name ? `Hello ${name},` : "Hello,";
-  const expiryLine = expiry
+  if (tour) {
+    return expiry
+      ? `This tour link is just for you and expires on ${expiry}.`
+      : "This tour link is just for you.";
+  }
+  return expiry
     ? `This link is just for you and expires on ${expiry}.`
     : "This link is just for you.";
-  const text = [
-    greeting,
-    "",
-    "Here is a quick overview video to help you get started.",
-    url,
-    "",
-    expiryLine,
-    "",
-    "Someone from Logic Pursuits will contact you soon to schedule a live demo.",
-    "",
-    "Thanks,",
-    "Logic Pursuits",
-  ].join("\n");
-  const safeGreeting = name ? `Hello ${escapeHtml(name)},` : "Hello,";
-  const safeUrl = escapeHtml(url);
-  const html = [
-    `<p>${safeGreeting}</p>`,
-    "<p>Here is a quick overview video to help you get started.</p>",
-    `<p><a href="${safeUrl}">${safeUrl}</a></p>`,
-    `<p>${escapeHtml(expiryLine)}</p>`,
-    "<p>Someone from Logic Pursuits will contact you soon to schedule a live demo.</p>",
-    "<p>Thanks,</p>",
-    "<p>Logic Pursuits</p>",
-  ].join("");
-  return { subject: "Your SPHERE demo", text, html };
+}
+
+export function renderApprovalEmail(row, link, expiresAt, tourLink, tourExpiresAt) {
+  const name = String((row && (row.full_name || row.fullName)) || "").trim();
+  const requestType = requestTypeOf(row);
+  const wantsDemo = requestIncludesDemo(requestType);
+  const wantsTour = requestIncludesTour(requestType);
+  const demoUrl = wantsDemo ? String(link || "").trim() : "";
+  const tourUrl = wantsTour ? String(tourLink || (wantsDemo ? "" : link) || "").trim() : "";
+  const demoExpiry = wantsDemo ? expiresAt : "";
+  const tourExpiry = wantsTour ? (tourExpiresAt || (wantsDemo ? "" : expiresAt)) : "";
+  const greeting = name ? `Hello ${name},` : "Hello,";
+  const followUp = wantsDemo
+    ? "Someone from Logic Pursuits will contact you soon to schedule a live demo."
+    : "Someone from Logic Pursuits will contact you soon.";
+  const textLines = [greeting, ""];
+  const htmlParts = [`<p>${name ? `Hello ${escapeHtml(name)},` : "Hello,"}</p>`];
+  if (wantsDemo) {
+    const demoExpiryLine = expiryLineFor(demoExpiry, false);
+    textLines.push("Here is a quick overview video to help you get started.", demoUrl, "", demoExpiryLine, "");
+    htmlParts.push(
+      "<p>Here is a quick overview video to help you get started.</p>",
+      `<p><a href="${escapeHtml(demoUrl)}">${escapeHtml(demoUrl)}</a></p>`,
+      `<p>${escapeHtml(demoExpiryLine)}</p>`
+    );
+  }
+  if (wantsTour) {
+    const tourExpiryLine = expiryLineFor(tourExpiry, wantsDemo);
+    textLines.push("Here is a product tour to help you get started.", tourUrl, "", tourExpiryLine, "");
+    htmlParts.push(
+      "<p>Here is a product tour to help you get started.</p>",
+      `<p><a href="${escapeHtml(tourUrl)}">${escapeHtml(tourUrl)}</a></p>`,
+      `<p>${escapeHtml(tourExpiryLine)}</p>`
+    );
+  }
+  textLines.push(followUp, "", "Thanks,", "Logic Pursuits");
+  htmlParts.push(`<p>${followUp}</p>`, "<p>Thanks,</p>", "<p>Logic Pursuits</p>");
+  const subject = wantsDemo && wantsTour
+    ? "Your SPHERE demo and product tour"
+    : wantsTour
+      ? "Your SPHERE product tour"
+      : "Your SPHERE demo";
+  return { subject, text: textLines.join("\n"), html: htmlParts.join("") };
 }
 
 export async function sendApprovalEmail(env, row) {
@@ -215,11 +265,32 @@ export async function sendApprovalEmail(env, row) {
   if (!env.SEND_EMAIL || typeof env.SEND_EMAIL.send !== "function") {
     throw new Error("Email sending is not configured.");
   }
-  const previous = row && row.video_link_expires_at ? Math.floor(Date.parse(row.video_link_expires_at) / 1000) : 0;
-  const natural = Math.floor(Date.now() / 1000) + videoLinkTtlDays(env) * 86400;
-  const notBefore = row && row.approval_email_sent_at ? Math.max(previous, natural) : previous;
-  const videoLink = await createVideoLink(env, row.id || row.requestId, Date.now(), notBefore);
-  const message = renderApprovalEmail(row, videoLink.link, videoLink.expiresAt);
+  const requestType = requestTypeOf(row);
+  const wantsDemo = requestIncludesDemo(requestType);
+  const wantsTour = requestIncludesTour(requestType);
+  if (!wantsDemo && !wantsTour) throw new Error("Approval email is not configured.");
+  const requestId = row.id || row.requestId;
+  let videoLink = null;
+  let tourLink = null;
+  if (wantsDemo) {
+    const previous = row && row.video_link_expires_at ? Math.floor(Date.parse(row.video_link_expires_at) / 1000) : 0;
+    const natural = Math.floor(Date.now() / 1000) + videoLinkTtlDays(env) * 86400;
+    const notBefore = row && row.approval_email_sent_at ? Math.max(previous, natural) : previous;
+    videoLink = await createVideoLink(env, requestId, Date.now(), notBefore);
+  }
+  if (wantsTour) {
+    const previous = row && row.tour_link_expires_at ? Math.floor(Date.parse(row.tour_link_expires_at) / 1000) : 0;
+    const natural = Math.floor(Date.now() / 1000) + tourLinkTtlHours(env) * 3600;
+    const notBefore = row && row.approval_email_sent_at ? Math.max(previous, natural) : previous;
+    tourLink = await createTourLink(env, requestId, Date.now(), notBefore);
+  }
+  const message = renderApprovalEmail(
+    row,
+    videoLink ? videoLink.link : "",
+    videoLink ? videoLink.expiresAt : "",
+    tourLink ? tourLink.link : "",
+    tourLink ? tourLink.expiresAt : ""
+  );
   await env.SEND_EMAIL.send({
     to,
     from: parseFromAddress(fromRaw),
@@ -227,5 +298,11 @@ export async function sendApprovalEmail(env, row) {
     text: message.text,
     html: message.html,
   });
-  return { sent: true, expiresAt: videoLink.expiresAt, link: videoLink.link };
+  return {
+    sent: true,
+    expiresAt: videoLink ? videoLink.expiresAt : null,
+    tourExpiresAt: tourLink ? tourLink.expiresAt : null,
+    link: videoLink ? videoLink.link : null,
+    tourLink: tourLink ? tourLink.link : null,
+  };
 }

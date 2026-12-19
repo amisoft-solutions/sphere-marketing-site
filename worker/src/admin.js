@@ -179,7 +179,7 @@ async function updateStatus(request, env, id) {
   } else {
     await env.DB.prepare(
       `UPDATE demo_requests
-       SET status = ?, updated_at = ?, video_link_expires_at = NULL, approval_email_claimed_at = NULL
+       SET status = ?, updated_at = ?, video_link_expires_at = NULL, tour_link_expires_at = NULL, approval_email_claimed_at = NULL
        WHERE id = ?`
     ).bind(status, updated, id).run();
   }
@@ -239,7 +239,7 @@ async function sendNewLink(request, env, id) {
   const row = await env.DB.prepare("SELECT status FROM demo_requests WHERE id = ?").bind(id).first();
   if (!row) return text("Not found", 404);
   if (row.status !== "approved") {
-    return html(queueMessage(request, "Only an approved request can receive a new video link."), 400);
+    return html(queueMessage(request, "Only an approved request can receive a new link."), 400);
   }
   const result = await deliverApprovalEmail(env, id, { reissue: true });
   if (!result.sent) {
@@ -299,7 +299,7 @@ export async function deliverApprovalEmail(env, id, options = {}) {
   const claim = await env.DB.prepare(claimSql).bind(claimAt, id, staleBefore).run();
   if (!claim.meta || claim.meta.changes < 1) return { sent: false, reason: "not-claimed" };
   const row = await env.DB.prepare(
-    "SELECT id, full_name, work_email, status, approval_email_sent_at, video_link_expires_at FROM demo_requests WHERE id = ?"
+    "SELECT id, full_name, work_email, status, request_type, approval_email_sent_at, video_link_expires_at, tour_link_expires_at FROM demo_requests WHERE id = ?"
   ).bind(id).first();
   try {
     const sent = await sendApprovalEmail(env, row);
@@ -307,9 +307,9 @@ export async function deliverApprovalEmail(env, id, options = {}) {
     await env.DB.prepare(
       `UPDATE demo_requests
        SET approval_email_sent_at = ?, approval_email_error = NULL, approval_email_claimed_at = NULL,
-           video_link_expires_at = ?
+           video_link_expires_at = ?, tour_link_expires_at = ?
        WHERE id = ? AND approval_email_claimed_at = ? AND status = 'approved'`
-    ).bind(new Date().toISOString(), sent.expiresAt, id, claimAt).run();
+    ).bind(new Date().toISOString(), sent.expiresAt, sent.tourExpiresAt, id, claimAt).run();
     return { sent: true };
   } catch (err) {
     const message = String((err && err.message) || "Email sending failed").slice(0, 500);
@@ -429,7 +429,7 @@ function queueDocument(request, csrf, filter, counts, rows, emailOn) {
       <form method="post" action="${adminRoute(request, "/logout")}"><button type="submit">Sign out</button></form>
     </header>
     <main>
-      <p class="note">${emailOn ? "Approving emails the requester the demo video link." : "Approval email is off."}</p>
+      <p class="note">${emailOn ? "Approving emails the requester the links they asked for." : "Approval email is off."}</p>
       <nav class="filters" aria-label="Filter by status">${filters}</nav>
       <div class="table-wrap">
         <table>
@@ -545,8 +545,10 @@ function emailCell(request, row, csrf, filter, emailOn) {
 }
 
 function expiryLabel(row) {
-  if (!row.video_link_expires_at) return "";
-  return ` Link expires ${formatWhen(row.video_link_expires_at)}.`;
+  const parts = [];
+  if (row.video_link_expires_at) parts.push(`Demo link expires ${formatWhen(row.video_link_expires_at)}.`);
+  if (row.tour_link_expires_at) parts.push(`Tour link expires ${formatWhen(row.tour_link_expires_at)}.`);
+  return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
 function actionLabel(status) {
