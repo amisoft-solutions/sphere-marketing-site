@@ -23,6 +23,8 @@ const customerFiles = [
   ".github/workflows/worker-tests.yml",
   "worker/src/index.js",
   "worker/src/admin.js",
+  "worker/src/demo-users.js",
+  "worker/src/demo-password.js",
   "worker/src/email.js",
   "worker/src/tour.js",
   "worker/src/video-token.js",
@@ -105,7 +107,10 @@ test("demo request migrations do not drop columns", () => {
   assert.ok(names.includes("0001_init.sql"));
   assert.ok(names.includes("0004_consent_nullable.sql"));
   assert.ok(names.includes("0005_tour_link.sql"));
+  assert.ok(names.includes("0006_demo_users.sql"));
   assert.match(read("worker/migrations/0005_tour_link.sql"), /ADD COLUMN tour_link_expires_at TEXT/);
+  assert.match(read("worker/migrations/0006_demo_users.sql"), /CREATE TABLE demo_users/);
+  assert.match(read("worker/migrations/0006_demo_users.sql"), /CREATE TABLE demo_sessions/);
   for (const name of names) {
     const sql = read(`worker/migrations/${name}`);
     assert.equal(/drop\s+column/i.test(sql), false, name);

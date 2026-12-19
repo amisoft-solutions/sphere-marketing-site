@@ -11,6 +11,7 @@ import {
 } from "./http.js";
 import { approvalEmailEnabled, sendApprovalEmail } from "./email.js";
 import { adminLoginLimit, adminLoginWindowMs, consumeRateLimit, rateBucket } from "./rate-limit.js";
+import { adminSectionNav, handleDemoUsers, matchDemoUsersPath } from "./demo-users.js";
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const COOKIE = "sphere_admin";
@@ -48,7 +49,24 @@ export async function handleAdmin(request, env) {
   if (path === "/admin" && request.method === "GET") {
     return listPage(request, env, url);
   }
+  const usersRoute = matchDemoUsersPath(path);
+  if (usersRoute) {
+    return handleDemoUsers(request, env, usersRoute, adminUi());
+  }
   return text("Not found", 404);
+}
+
+function adminUi() {
+  return {
+    loadSession,
+    html,
+    text,
+    layout,
+    route: adminRoute,
+    formatWhen,
+    loginPage: (request, error, status) => html(loginDocument(request, error), status),
+    redirectHeaders: (extra = {}) => adminHeaders(extra),
+  };
 }
 
 function onAdminHost(request) {
@@ -67,6 +85,7 @@ function canonicalAdminPath(url) {
   const path = url.pathname;
   if (path === "/" || path === "") return "/admin";
   if (path === "/login" || path === "/logout" || path.startsWith("/requests/")) return `/admin${path}`;
+  if (path === "/users" || path.startsWith("/users/")) return `/admin${path}`;
   return path;
 }
 
@@ -119,7 +138,7 @@ async function login(request, env) {
 
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({
+    headers: adminHeaders({
       Location: adminRoute(request),
       "Set-Cookie": cookieHeader(request, env, token, Math.floor(SESSION_MS / 1000)),
     }),
@@ -133,7 +152,7 @@ async function logout(request, env) {
   }
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({
+    headers: adminHeaders({
       Location: adminRoute(request),
       "Set-Cookie": cookieHeader(request, env, "", 0),
     }),
@@ -185,7 +204,7 @@ async function updateStatus(request, env, id) {
   }
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({ Location: queueLocation(request, body.return_status) }),
+    headers: adminHeaders({ Location: queueLocation(request, body.return_status) }),
   });
 }
 
@@ -211,7 +230,7 @@ async function resendApproval(request, env, id) {
   await deliverApprovalEmail(env, id);
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({ Location: queueLocation(request, body.return_status) }),
+    headers: adminHeaders({ Location: queueLocation(request, body.return_status) }),
   });
 }
 
@@ -250,7 +269,7 @@ async function sendNewLink(request, env, id) {
   }
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({ Location: queueLocation(request, body.return_status) }),
+    headers: adminHeaders({ Location: queueLocation(request, body.return_status) }),
   });
 }
 
@@ -276,7 +295,7 @@ async function sendApproval(request, env, id) {
   await deliverApprovalEmail(env, id);
   return new Response(null, {
     status: 303,
-    headers: baseHeaders({ Location: queueLocation(request, body.return_status) }),
+    headers: adminHeaders({ Location: queueLocation(request, body.return_status) }),
   });
 }
 
@@ -369,10 +388,18 @@ function normalizeFilter(value) {
   return STATUSES.includes(value) ? value : "all";
 }
 
+function adminHeaders(extra = {}) {
+  return baseHeaders({
+    "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex",
+    ...extra,
+  });
+}
+
 function html(body, status) {
   return new Response(body, {
     status,
-    headers: baseHeaders({
+    headers: adminHeaders({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -383,7 +410,7 @@ function html(body, status) {
 function text(message, status) {
   return new Response(message, {
     status,
-    headers: baseHeaders({ "Content-Type": "text/plain; charset=utf-8" }),
+    headers: adminHeaders({ "Content-Type": "text/plain; charset=utf-8" }),
   });
 }
 
@@ -429,6 +456,7 @@ function queueDocument(request, csrf, filter, counts, rows, emailOn) {
       <form method="post" action="${adminRoute(request, "/logout")}"><button type="submit">Sign out</button></form>
     </header>
     <main>
+      ${adminSectionNav(request, "requests", { route: adminRoute })}
       <p class="note">${emailOn ? "Approving emails the requester the links they asked for." : "Approval email is off."}</p>
       <nav class="filters" aria-label="Filter by status">${filters}</nav>
       <div class="table-wrap">
@@ -583,13 +611,18 @@ function layout(title, body) {
     a { color: #0A3D6F; }
     button { font: inherit; font-weight: 650; background: #0A3D6F; color: #fff; border: 0; border-radius: 999px; padding: 0.45rem 0.9rem; cursor: pointer; }
     header button { background: #fff; color: #0A3D6F; }
-    label { display: block; font-weight: 650; margin: 0 0 0.35rem; }
-    input[type="password"] { font: inherit; padding: 0.55rem 0.7rem; width: min(100%, 22rem); border: 2px solid #0A3D6F; border-radius: 10px; }
+    label { display: block; font-weight: 650; margin: 0.7rem 0 0.35rem; }
+    input[type="password"], input[type="email"], input[type="text"], input[type="datetime-local"], select {
+      font: inherit; padding: 0.55rem 0.7rem; width: min(100%, 22rem); border: 2px solid #0A3D6F; border-radius: 10px;
+    }
     form { margin: 0.8rem 0; }
     .note { color: #4A5A6A; }
     .alert { background: #FDECEC; color: #6F1D1D; padding: 0.7rem 0.9rem; border-radius: 10px; }
-    .filters { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; margin: 1rem 0; }
-    .filters a[aria-current="page"] { font-weight: 800; text-decoration: none; }
+    .notice { background: #E7F4EA; color: #1D4A2A; padding: 0.7rem 0.9rem; border-radius: 10px; }
+    .badge { display: inline-block; background: #FFF4D6; color: #6A4B00; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.85rem; }
+    .tabs, .filters { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; margin: 1rem 0; }
+    .tabs a[aria-current="page"], .filters a[aria-current="page"] { font-weight: 800; text-decoration: none; }
+    .stack { background: #fff; border: 1px solid #E4DFD6; border-radius: 12px; padding: 0.4rem 1rem 1rem; margin-bottom: 1.2rem; }
     .table-wrap { overflow-x: auto; background: #fff; border: 1px solid #E4DFD6; border-radius: 12px; }
     table { width: 100%; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #E4DFD6; padding: 0.65rem 0.75rem; text-align: left; vertical-align: top; }

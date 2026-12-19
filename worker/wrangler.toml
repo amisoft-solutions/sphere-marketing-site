@@ -11,6 +11,7 @@
 #   RATE_LIMIT_SALT
 #   RESEND_API_KEY     (only if EMAIL_PROVIDER is resend)
 #   VIDEO_LINK_SECRET  (signs per-person video links)
+#   DEMO_PASSWORD_PEPPER (peppers demo user password hashes)
 
 name = "sphere-demo-requests"
 main = "src/index.js"
